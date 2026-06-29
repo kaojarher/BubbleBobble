@@ -2,8 +2,8 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>泡泡龍 - 頂置發射器版</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>泡泡龍 - 移動端優化與精密導引線版</title>
     <style>
         body {
             background-color: #f1f5f9;
@@ -15,17 +15,21 @@
             min-height: 100vh;
             margin: 0;
             padding: 10px;
+            /* 防止手機上意外選取文字或連點放大 */
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
         }
-        h1 { color: #1e293b; margin-bottom: 5px; }
+        h1 { color: #1e293b; margin-bottom: 5px; font-size: 24px; }
         
         .control-panel {
             background: white;
-            padding: 15px 25px;
+            padding: 12px 20px;
             border-radius: 12px;
             box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
             margin-bottom: 15px;
             display: flex;
-            gap: 15px;
+            gap: 10px;
             flex-wrap: wrap;
             justify-content: center;
             align-items: center;
@@ -35,12 +39,12 @@
             background-color: #0ea5e9;
             color: white;
             border: none;
-            padding: 8px 18px;
+            padding: 8px 14px;
             border-radius: 8px;
             cursor: pointer;
             font-weight: 600;
             transition: background 0.2s;
-            font-size: 14px;
+            font-size: 13px;
         }
         .btn:hover { background-color: #0284c7; }
         
@@ -66,12 +70,17 @@
             box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1);
             overflow: hidden;
             border: 4px solid #1e293b;
+            /* 讓 Canvas 在手機上能自適應縮放 */
+            max-width: 100%;
+            width: 480px;
         }
         
         #gameCanvas {
             background: linear-gradient(to bottom, #bae6fd, #e0f2fe);
             display: block;
             cursor: crosshair;
+            width: 100%;
+            height: auto;
         }
         
         .stats {
@@ -87,7 +96,7 @@
 </head>
 <body>
 
-    <h1>Bubble Shooter 泡泡龍 V3</h1>
+    <h1>Bubble Shooter 泡泡龍 V4</h1>
     
     <div class="control-panel">
         <div class="file-input-wrapper">
@@ -130,14 +139,13 @@
         let customCharImage = null; 
         const defaultCharColor = '#f97316'; 
         
-        // 角色中心點位置（位於底部）
         const shooter = { 
             x: canvas.width / 2, 
             y: canvas.height - 50, 
             size: 65 
         };
 
-        // 【優化】將實際的泡泡發射點（發射器位置）拉高到角色上方 50 像素的位置
+        // 發射器位置（高於角色）
         const launchPoint = {
             x: shooter.x,
             y: shooter.y - 50
@@ -147,15 +155,22 @@
         let currentBubble = null;
         let nextBubble = null;
         let isShooting = false;
-        let aimAngle = 0;
+        let aimAngle = -Math.PI / 2; // 預設朝上
 
         // 初始化
         window.onload = () => {
             initLevel();
             initNextBubble();
             
+            // 電腦端事件
             canvas.addEventListener('mousemove', handleMouseMove);
             canvas.addEventListener('click', handleShoot);
+            
+            // 【優化】手機端觸控事件監聽
+            canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
+            canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
+            canvas.addEventListener('touchend', handleTouchEnd, { passive: false });
+            
             document.getElementById('charImageUpload').addEventListener('change', handleCharUpload);
             document.getElementById('jsonImport').addEventListener('change', handleJsonImport);
             
@@ -187,7 +202,6 @@
             if (!nextBubble) {
                 nextBubble = { colorIndex: Math.floor(Math.random() * colorCount) + 1 };
             }
-            // 當前泡泡生成於主角上方的發射器位置
             currentBubble = {
                 x: launchPoint.x,
                 y: launchPoint.y, 
@@ -198,26 +212,57 @@
             nextBubble = { colorIndex: Math.floor(Math.random() * colorCount) + 1 };
         }
 
-        // --- 互動邏輯 ---
+        // --- 核心角度計算工具 ---
+        function setAimAngle(inputX, inputY) {
+            aimAngle = Math.atan2(inputY - launchPoint.y, inputX - launchPoint.x);
+            // 限制發射角度，避免射向正左右下方
+            if (aimAngle > -0.15) aimAngle = -0.15;
+            if (aimAngle < -Math.PI + 0.15) aimAngle = -Math.PI + 0.15;
+        }
+
+        // --- 電腦滑鼠控制 ---
         function handleMouseMove(e) {
             const rect = canvas.getBoundingClientRect();
-            const mouseX = e.clientX - rect.left;
-            const mouseY = e.clientY - rect.top;
-            
-            // 讓主角跟發射軸心以 launchPoint (發射器) 為準進行對齊旋轉
-            aimAngle = Math.atan2(mouseY - launchPoint.y, mouseX - launchPoint.x);
-            
-            // 限制發射角度：不能低於水平線
-            if (aimAngle > -0.1) aimAngle = -0.1;
-            if (aimAngle < -Math.PI + 0.1) aimAngle = -Math.PI + 0.1;
+            // 考慮到 CSS 縮放，利用比例重新計算真實 Canvas 座標
+            const mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const mouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
+            setAimAngle(mouseX, mouseY);
         }
 
         function handleShoot() {
             if (isShooting) return;
-            const speed = 14; 
+            const speed = 15; 
             currentBubble.vx = Math.cos(aimAngle) * speed;
             currentBubble.vy = Math.sin(aimAngle) * speed;
             isShooting = true;
+        }
+
+        // --- 【優化】手機觸控控制邏輯 ---
+        function getTouchPos(e) {
+            if (e.touches.length === 0) return null;
+            const touch = e.touches[0];
+            const rect = canvas.getBoundingClientRect();
+            return {
+                x: (touch.clientX - rect.left) * (canvas.width / rect.width),
+                y: (touch.clientY - rect.top) * (canvas.height / rect.height)
+            };
+        }
+
+        function handleTouchStart(e) {
+            e.preventDefault(); // 阻止頁面滾動與縮放
+            const pos = getTouchPos(e);
+            if (pos) setAimAngle(pos.x, pos.y);
+        }
+
+        function handleTouchMove(e) {
+            e.preventDefault();
+            const pos = getTouchPos(e);
+            if (pos) setAimAngle(pos.x, pos.y);
+        }
+
+        function handleTouchEnd(e) {
+            e.preventDefault();
+            handleShoot(); // 放開手指即發射
         }
 
         // --- 更換主角圖片 ---
@@ -247,6 +292,7 @@
                 currentBubble.x += currentBubble.vx;
                 currentBubble.y += currentBubble.vy;
 
+                // 邊界碰撞
                 if (currentBubble.x - bubbleRadius < 0) {
                     currentBubble.x = bubbleRadius;
                     currentBubble.vx *= -1;
@@ -371,9 +417,8 @@
                 return;
             }
 
-            // 觸底限制改為 maxRows - 3 (因為多了發射器空間，預留安全緩衝)
             for (let c = 0; c < grid[maxRows-3].length; c++) {
-                if (grid[maxRows-3][c] > 0) {
+                if (maxRows-3 >= 0 && grid[maxRows-3][c] > 0) {
                     alert(`遊戲結束！您的最終分數是：${score}`);
                     level = 1;
                     score = 0;
@@ -382,6 +427,51 @@
                     break;
                 }
             }
+        }
+
+        // --- 【新功能】繪製紅色精密折射引導線 ---
+        function drawLaserSight() {
+            let currentX = launchPoint.x;
+            let currentY = launchPoint.y;
+            let currentVx = Math.cos(aimAngle);
+            let currentVy = Math.sin(aimAngle);
+            
+            ctx.save();
+            ctx.strokeStyle = '#ef4444'; // 紅色導引線
+            ctx.lineWidth = 3;
+            ctx.setLineDash([6, 4]); // 虛線效果
+            ctx.beginPath();
+            ctx.moveTo(currentX, currentY);
+
+            // 模擬預估路徑最多計算兩次反彈，避免效能負擔
+            for (let bounce = 0; bounce < 3; bounce++) {
+                // 找出到左右牆壁的距離
+                let distToWall = currentVx > 0 ? (canvas.width - bubbleRadius - currentX) / currentVx : (bubbleRadius - currentX) / currentVx;
+                // 找出到頂部的距離
+                let distToTop = (bubbleRadius - currentY) / currentVy;
+                
+                // 找出最短的撞擊步數
+                let step = Math.min(distToWall, distToTop);
+                if (step < 0) step = 1000; // 防呆安全邊界
+
+                // 計算下一個碰撞點
+                let nextX = currentX + currentVx * step;
+                let nextY = currentY + currentVy * step;
+
+                ctx.lineTo(nextX, nextY);
+
+                // 如果撞到頂部，模擬就到此結束
+                if (step === distToTop) {
+                    break;
+                }
+
+                // 否則就是撞到左右牆壁，發生折射
+                currentX = nextX;
+                currentY = nextY;
+                currentVx *= -1; // X 軸方向反轉
+            }
+            ctx.stroke();
+            ctx.restore();
         }
 
         // --- 繪製與渲染 ---
@@ -398,24 +488,16 @@
                 }
             }
 
-            // 2. 繪製瞄準引導線 (起點改為上移後的 launchPoint)
-            ctx.beginPath();
-            ctx.strokeStyle = 'rgba(30, 41, 59, 0.35)';
-            ctx.lineWidth = 4;
-            ctx.setLineDash([8, 8]);
-            ctx.moveTo(launchPoint.x, launchPoint.y);
-            ctx.lineTo(launchPoint.x + Math.cos(aimAngle) * 220, launchPoint.y + Math.sin(aimAngle) * 220);
-            ctx.stroke();
-            ctx.setLineDash([]);
+            // 2. 【新功能】繪製高精度的紅色折射引導線
+            if (!isShooting) {
+                drawLaserSight();
+            }
 
-            // 3. 繪製下方的主角 (隨發射角度旋轉)
+            // 3. 繪製下方的主角
             drawShooter();
 
             // 4. 繪製完全在角色上方的待發射泡泡
-            if (!isShooting && currentBubble) {
-                drawSingleBubble(currentBubble.x, currentBubble.y, currentBubble.colorIndex);
-            } else if (isShooting && currentBubble) {
-                // 發射途中依然繪製飛行的泡泡
+            if (currentBubble) {
                 drawSingleBubble(currentBubble.x, currentBubble.y, currentBubble.colorIndex);
             }
             
@@ -430,13 +512,10 @@
 
         function drawShooter() {
             ctx.save();
-            // 主角依然在下方原點
             ctx.translate(shooter.x, shooter.y);
-            // 圍繞自身旋轉瞄準
             ctx.rotate(aimAngle + Math.PI / 2); 
             
             if (customCharImage) {
-                // 畫一個質感的圓形剪裁基底給自訂主角
                 ctx.beginPath();
                 ctx.arc(0, 0, shooter.size/2, 0, Math.PI*2);
                 ctx.fillStyle = '#ffffff';
@@ -445,10 +524,8 @@
                 ctx.strokeStyle = '#1e293b';
                 ctx.stroke();
                 ctx.clip();
-                
                 ctx.drawImage(customCharImage, -shooter.size/2, -shooter.size/2, shooter.size, shooter.size);
             } else {
-                // 預設幾何小恐龍
                 ctx.beginPath();
                 ctx.fillStyle = defaultCharColor;
                 ctx.moveTo(0, -30); 
@@ -457,7 +534,6 @@
                 ctx.closePath();
                 ctx.fill();
                 
-                // 眼睛
                 ctx.beginPath();
                 ctx.fillStyle = 'white';
                 ctx.arc(-8, -10, 6, 0, Math.PI*2);
